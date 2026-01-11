@@ -1,0 +1,246 @@
+' =================================================
+' === PROGRAM LENGKAP BASIC/OPENGL FPV GAME ===
+' === VERSI: NPC HEURISTIK + DIALOG ===
+' =================================================
+
+' === PENGATURAN LAYAR ===
+const XSize = 640, YSize = 480
+glEnable(GL_DEPTH_TEST) 
+
+' --- KONSTANTA MATEMATIKA ---
+dim pi# = 3.14159
+
+' --- VARIABEL KAMERA ---
+dim speed# = 0.03       
+dim startX# = 5.0, startY# = 3.0, startZ# = 20.0      
+dim camX#, camY#, camZ#, camRotX#, camRotY#, newCamX#, newCamZ# 
+
+' --- VARIABEL BATASAN DUNIA ---
+dim maxBoundary# = 50, minBoundary# = -50
+
+' --- VARIABEL MOBIL ---
+dim carX# = 50.0, carY# = 2.0, carZ# = -15.0       
+dim carSpeed# = 0.04, carDir# = -1.0      
+dim carRespawnX# = 25.0, carDestroyX# = -50.0 
+
+' --- VARIABEL NPC & AI HEURISTIK --- 
+dim npcX# = 5.0, npcY# = 0.0, npcZ# = 10.0 
+dim npcScaleX# = 1.0, npcScaleY# = 2.0, npcScaleZ# = 1.0 
+dim npcTargetX# = 5.0, npcTargetZ# = 10.0
+dim npcTimer = 0
+dim npcMoveSpeed# = 0.002
+dim isNPCMoving = 0
+dim hDist# = 0 ' Variabel untuk jarak Heuristik Euclidean
+
+' --- VAR ANIMASI ---
+dim animPhase# = 0.0, idlePhase# = 0.0 
+const ANIM_SPEED = 3.0 
+
+' --- STATUS GAME & COLLISION ---
+dim isGameOver = 0, dialogActive = 0    
+const COLLISION_RADIUS_CAM = 0.5    
+const COLLISION_RADIUS_CAR = 4.0    
+
+' --- VARIABEL TEKSTUR & SFX ---
+dim tex1, texLangit, texTanah
+dim sfxTabrakan, sound
+
+dim dx# = npcX# - camX#: dim dz# = npcZ# - camZ#
+dim dist# = sqr(dx#*dx# + dz#*dz#) 
+
+' --- INISIALISASI ---
+camX# = startX#: camY# = startY#: camZ# = startZ#
+camRotX# = 0: camRotY# = 0
+
+' --- LOAD ASSET ---
+texLangit = LoadTexture("keraton.jpg")
+texTanah = LoadTexture("tanah.bmp") 
+tex1 = LoadMipmapTexture("kudakanan.png")
+sfxTabrakan = LoadSound("tabrakan.wav") 
+sound = LoadSound("music.wav")
+if SoundError() <> "" then 
+    printr SoundError()
+else
+    PlaySound(sound)
+    Sleep(2000)
+endif
+
+' -------------------------------------------------
+' === PROSEDUR & SUBROUTINE ===
+' -------------------------------------------------
+
+sub RESET_GAME()
+    camX# = startX#: camY# = startY#: camZ# = startZ#
+    camRotX# = 0.0: camRotY# = 0.0 
+    isGameOver = 0: carX# = carRespawnX# 
+    npcX# = 5.0: npcZ# = 10.0: npcTimer = 0
+    cls 
+end sub
+
+sub DRAW_FLOOR(texID)
+    glEnable(GL_TEXTURE_2D): glBindTexture(GL_TEXTURE_2D, texID): glColor3f(1, 1, 1)
+    glBegin(GL_QUADS)
+        glTexCoord2f(0, 0): glVertex3f(-100, 0, -100)
+        glTexCoord2f(10, 0): glVertex3f(100, 0, -100)
+        glTexCoord2f(10, 10): glVertex3f(100, 0, 100)
+        glTexCoord2f(0, 10): glVertex3f(-100, 0, 100)
+    glEnd(): glDisable(GL_TEXTURE_2D)
+end sub
+
+sub DRAW_SKY(texID)
+    glEnable(GL_TEXTURE_2D): glBindTexture(GL_TEXTURE_2D, texID): glColor3f(1, 1, 1)
+    glBegin(GL_QUADS)
+        glTexCoord2f(0, 1): glVertex3f(-100, 100, -100) 
+        glTexCoord2f(1, 1): glVertex3f(100, 100, -100)  
+        glTexCoord2f(1, 0): glVertex3f(100, -5, -100)   
+        glTexCoord2f(0, 0): glVertex3f(-100, -5, -100)  
+    glEnd(): glDisable(GL_TEXTURE_2D)
+end sub
+
+sub balok()
+    glEnable(GL_TEXTURE_2D): glColor3f(1, 1, 1)
+    glBindTexture(GL_TEXTURE_2D, tex1)
+    glBegin(GL_QUADS)
+        glNormal3f(0,0,1): glTexCoord2f(0,0): glVertex3f(-.5,-.5,.5): glTexCoord2f(1,0): glVertex3f(.5,-.5,.5): glTexCoord2f(1,1): glVertex3f(.5,.5,.5): glTexCoord2f(0,1): glVertex3f(-.5,.5,.5)
+    glEnd()
+    glDisable(GL_TEXTURE_2D)
+end sub
+
+sub DrawCube(w#, h#, d#)
+    glScalef(w#, h#, d#)
+    glBegin(GL_QUADS)
+        glNormal3f(0,0,1): glVertex3f(-.5,-.5,.5): glVertex3f(.5,-.5,.5): glVertex3f(.5,.5,.5): glVertex3f(-.5,.5,.5) 
+        glNormal3f(1,0,0): glVertex3f(.5,-.5,.5): glVertex3f(.5,-.5,-.5): glVertex3f(.5,.5,-.5): glVertex3f(.5,.5,.5) 
+        glNormal3f(0,0,-1): glVertex3f(.5,-.5,-.5): glVertex3f(-.5,-.5,-.5): glVertex3f(-.5,.5,-.5): glVertex3f(.5,.5,-.5) 
+        glNormal3f(-1,0,0): glVertex3f(-.5,-.5,-.5): glVertex3f(-.5,-.5,.5): glVertex3f(-.5,.5,.5): glVertex3f(-.5,.5,-.5) 
+        glNormal3f(0,1,0): glVertex3f(-.5,.5,.5): glVertex3f(.5,.5,.5): glVertex3f(.5,.5,-.5): glVertex3f(-.5,.5,-.5)
+        glNormal3f(0,-1,0): glVertex3f(-.5,-.5,-.5): glVertex3f(.5,-.5,-.5): glVertex3f(.5,-.5,.5): glVertex3f(-.5,-.5,.5)
+    glEnd(): glScalef(1/w#, 1/h#, 1/d#)
+end sub
+
+sub DrawHumanoid(x#, y#, z#, rot#, r#, g#, b#, isWalking)
+    dim swingAngle#, breath#, armSway#
+    if isWalking = 1 then
+        swingAngle# = sind(animPhase#) * 30: breath# = 0: armSway# = 0
+    else
+        swingAngle# = 0: breath# = abs(sind(idlePhase#)) * 0.05: armSway# = sind(idlePhase#) * 5 
+    endif
+    glPushMatrix()
+    glTranslatef(x#, y#, z#): glRotatef(rot# + 180, 0, 1, 0): glDisable(GL_TEXTURE_2D) 
+    glColor3f(r#, g#, b#): glPushMatrix(): glTranslatef(0, 2.25 + breath#, 0): DrawCube(1.0, 1.5, 0.5): glPopMatrix()
+    glColor3f(1, 0.8, 0.6): glPushMatrix(): glTranslatef(0, 3.3 + (breath# * 0.5), 0): DrawCube(0.6, 0.6, 0.6): glPopMatrix()
+    glColor3f(0.2, 0.2, 0.2)
+    glPushMatrix(): glTranslatef(-0.3, 0.75, 0): glRotatef(swingAngle#, 1, 0, 0): DrawCube(0.3, 1.5, 0.3): glPopMatrix()
+    glPushMatrix(): glTranslatef(0.3, 0.75, 0): glRotatef(-swingAngle#, 1, 0, 0): DrawCube(0.3, 1.5, 0.3): glPopMatrix()
+    glColor3f(r#, g#, b#)
+    glPushMatrix(): glTranslatef(-0.7, 3.0, 0): glRotatef(-swingAngle# + armSway#, 1, 0, 0): glTranslatef(0, -0.6, 0): DrawCube(0.3, 1.2, 0.3): glPopMatrix()
+    glPushMatrix(): glTranslatef(0.7, 3.0, 0): glRotatef(swingAngle# - armSway#, 1, 0, 0): glTranslatef(0, -0.6, 0): DrawCube(0.3, 1.2, 0.3): glPopMatrix()
+    glEnable(GL_TEXTURE_2D): glColor3f(1,1,1): glPopMatrix()
+end sub
+
+' -------------------------------------------------
+' === LOOP GAME UTAMA ===
+' -------------------------------------------------
+while true
+    glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
+    glEnable(GL_BLEND): glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)    
+
+    glMatrixMode(GL_PROJECTION): glLoadIdentity(): gluPerspective(60, XSize/YSize, 0.1, 200)
+    glMatrixMode(GL_MODELVIEW): glLoadIdentity()
+    
+    glPushMatrix(): glRotatef(camRotX#, 1, 0, 0): glRotatef(camRotY#, 0, 1, 0): DRAW_SKY(texLangit): glPopMatrix()
+    glRotatef(camRotX#, 1, 0, 0): glRotatef(camRotY#, 0, 1, 0): glTranslatef(-camX#, -camY#, -camZ#) 
+    
+    animPhase# = animPhase# + ANIM_SPEED: idlePhase# = idlePhase# + ANIM_SPEED / 2 
+    if animPhase# >= 360 then animPhase# = animPhase# - 360: endif
+
+    ' Hitung Jarak Real-time untuk Dialog
+    dx# = npcX# - camX#
+    dz# = npcZ# - camZ#
+    dist# = sqr(dx#*dx# + dz#*dz#)
+
+    if isGameOver = 0 then
+        ' --- LOGIKA NPC DENGAN HEURISTIK ---
+        ' Hitung Heuristik Euclidean ke Kamera
+        hDist# = sqr((camX#-npcX#)*(camX#-npcX#) + (camZ#-npcZ#)*(camZ#-npcZ#))
+
+        if hDist# < 15.0 then
+            ' Jika Pemain dekat, NPC mengejar (Heuristik Aktif)
+            npcTargetX# = camX#
+            npcTargetZ# = camZ#
+            npcMoveSpeed# = 0.015 ' Kecepatan mengejar
+        else
+            ' Jika Jauh, Gerak Random
+            npcTimer = npcTimer - 1
+            if npcTimer <= 0 then
+                npcTargetX# = (rnd() % 30) - 15
+                npcTargetZ# = (rnd() % 30) - 15
+                npcTimer = 200 + (rnd() % 400)
+                npcMoveSpeed# = 0.002 ' Kecepatan santai
+            endif
+        endif
+
+        isNPCMoving = 0
+        ' Gerakan X
+        if abs(npcX# - npcTargetX#) > 0.1 then
+            if npcX# < npcTargetX# then npcX# = npcX# + npcMoveSpeed#: else: npcX# = npcX# - npcMoveSpeed#: endif
+            isNPCMoving = 1
+        endif
+        ' Gerakan Z
+        if abs(npcZ# - npcTargetZ#) > 0.1 then
+            if npcZ# < npcTargetZ# then npcZ# = npcZ# + npcMoveSpeed#: else: npcZ# = npcZ# - npcMoveSpeed#: endif
+            isNPCMoving = 1
+        endif
+
+        ' --- LOGIKA MOBIL ---
+        carX# = carX# + carSpeed# * carDir#
+        if carX# < carDestroyX# then carX# = carRespawnX#: endif
+
+        ' --- KONTROL KAMERA ---
+        if ScanKeyDown(VK_LEFT) then camRotY# = camRotY# - 0.5: endif 
+        if ScanKeyDown(VK_RIGHT) then camRotY# = camRotY# + 0.5: endif 
+        newCamX# = camX#: newCamZ# = camZ#
+        if Keydown("W") then newCamX# = camX# + speed# * sin(camRotY# * pi#/180): newCamZ# = camZ# - speed# * cos(camRotY# * pi#/180): endif
+        if Keydown("S") then newCamX# = camX# - speed# * sin(camRotY# * pi#/180): newCamZ# = camZ# + speed# * cos(camRotY# * pi#/180): endif
+        if Keydown("A") then newCamX# = camX# - speed# * cos(camRotY# * pi#/180): newCamZ# = camZ# - speed# * sin(camRotY# * pi#/180): endif
+        if Keydown("D") then newCamX# = camX# + speed# * cos(camRotY# * pi#/180): newCamZ# = camZ# + speed# * sin(camRotY# * pi#/180): endif
+
+        ' --- COLLISION DETECTOR ---
+        if newCamX# > maxBoundary# or newCamX# < minBoundary# then newCamX# = camX#: endif
+        if newCamZ# > maxBoundary# or newCamZ# < minBoundary# then newCamZ# = camZ#: endif
+        
+        if abs(carX# - camX#) < 4.0 and abs(carZ# - camZ#) < 2.0 then 
+            if sfxTabrakan <> 0 then PlaySound(sfxTabrakan): endif
+            isGameOver = 1 
+        endif
+        camX# = newCamX#: camZ# = newCamZ#
+    endif 
+
+    ' --- RENDER DUNIA ---
+    DRAW_FLOOR(texTanah)
+    glPushMatrix(): glTranslatef(carX#, carY#, carZ#): glScalef(8, 4, 4): balok(): glPopMatrix()
+    glPushMatrix(): DrawHumanoid(npcX#, npcY#, npcZ#, 0, 0, 0.4, 0.7, isNPCMoving): glPopMatrix()
+
+    glDisable(GL_DEPTH_TEST) 
+    glMatrixMode(GL_PROJECTION): glPushMatrix(): glLoadIdentity(): glOrtho(0, XSize, YSize, 0, -1, 1) 
+    glMatrixMode(GL_MODELVIEW): glPushMatrix(): glLoadIdentity()
+    
+    if isGameOver = 0 then
+        if dist# < 6.0 then
+            Color(255, 255, 255): Locate 10, 23: Print "Tekan SPACE untuk bicara"
+            if Keydown(" ") then
+                Color(255, 255, 0): Locate 2, 18: Print "NPC: Hai! Aku mengikutimu dengan Heuristik!"
+            endif
+        endif
+    else
+        Color(255, 0, 0): Locate 7, 12: Print "GAME OVER - TERTABRAK"
+        Color(255, 255, 255): Locate 8, 10: Print "Tekan R untuk Restart"
+        if Keydown("R") then RESET_GAME(): endif
+    endif
+    
+    glMatrixMode(GL_PROJECTION): glPopMatrix()
+    glMatrixMode(GL_MODELVIEW): glPopMatrix()
+    glEnable(GL_DEPTH_TEST)
+
+    SwapBuffers()
+wend
